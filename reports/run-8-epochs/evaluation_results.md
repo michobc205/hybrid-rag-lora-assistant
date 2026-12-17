@@ -1,0 +1,95 @@
+## Configuration
+
+- Embedding model: `sentence-transformers/all-MiniLM-L6-v2` (revision: default)
+- Retrieval: Qdrant local (in-memory), paragraph chunks, top_k=3, min_score=0.3
+- Base model: `HuggingFaceTB/SmolLM2-135M-Instruct` (revision: default (latest at download time))
+- Generation: greedy decoding, max_new_tokens=80, max sequence length 256
+- Adapter: LoRA r=8, alpha=16, dropout=0.05, targets ['q_proj', 'v_proj']
+- Training: 8 epochs, lr 0.0002, seed 42, batch 4, 16 examples, 73.3 s
+- Trainable parameters: 460,800 of 134,975,808
+- Loss per epoch: [1.8432, 1.807, 1.7009, 1.6112, 1.5231, 1.4411, 1.3794, 1.3153]
+- Adapter file size: 1815 KB
+
+## Retrieval (shared by both RAG systems)
+
+- recall@1: 100% | recall@3: 100% | MRR: 1.00 (over 10 answerable cases)
+- Retrieval decision accuracy at threshold 0.3: 86% of 14 cases
+
+### Evidence for the threshold
+
+| Case | Should abstain | Top-1 source | Top-1 score | Retrieval abstains |
+|---|---|---|---|---|
+| eval-cafeteria | True | subscriptions | 0.145 | True |
+| eval-bicycle | True | shipping | 0.205 | True |
+| eval-shipping-compensation | True | shipping | 0.514 | False |
+| eval-duplicate-payment | False | refunds | 0.547 | False |
+| eval-passport | False | account-security | 0.598 | False |
+| eval-bank-chargeback | True | refunds | 0.631 | False |
+| eval-authenticator | False | account-security | 0.642 | False |
+| eval-standard-shipping | False | shipping | 0.682 | False |
+| eval-annual-refund | False | subscriptions | 0.72 | False |
+| eval-log-secrets | False | incidents | 0.72 | False |
+| eval-outage-updates | False | incidents | 0.781 | False |
+| eval-refund-ticket | False | refunds | 0.783 | False |
+| eval-packed-address | False | shipping | 0.892 | False |
+| eval-pause | False | subscriptions | 0.9 | False |
+
+## Aggregate comparison (same 14 cases, same rubric)
+
+| Metric | base-only | rag-base | rag-lora |
+|---|---|---|---|
+| Relevance: required-term coverage (answerable) | 10% | 25% | 60% |
+| Faithfulness: valid-citation rate (answerable) | 0% | 0% | 20% |
+| Forbidden claims (cases) | 0 | 0 | 0 |
+| Style compliance (14 cases) | 43% | 50% | 86% |
+| Supported vs unsupported decision accuracy | 71% | 86% | 86% |
+| Unsupported questions answered (delivered) | 0 | 0 | 0 |
+| End-to-end success | 0% | 14% | 29% |
+| Mean latency per answer (s) | 1.69 | 1.98 | 1.67 |
+
+## Per-case results
+
+| Case | System | Status | Coverage | Forbidden | Style | Answer |
+|---|---|---|---|---|---|---|
+| eval-refund-ticket | base-only | rejected | 0.00 | - | False | No, the customer cannot receive a refund from the digital workshop.  Explanation: The digital workshop is a di |
+| eval-duplicate-payment | base-only | rejected | 0.00 | - | False | The payment must be collected from the customer.  Please provide the answer. |
+| eval-authenticator | base-only | rejected | 0.00 | - | False | The customer should be able to access their authenticator and verify that it is still in use.  What is the bes |
+| eval-passport | base-only | rejected | 0.00 | - | False | No.  The reason is that the chat window is not a real-time window for the customer to paste the passport scan. |
+| eval-packed-address | base-only | rejected | 0.50 | - | False | No.  Explanation: The warehouse did not pack the order, so the delivery address cannot be changed after the wa |
+| eval-standard-shipping | base-only | rejected | 0.00 | - | True | The standard shipping time is 30 minutes. |
+| eval-annual-refund | base-only | rejected | 0.50 | - | False | No.  Explanation: The question asks about whether an annual subscription can receive a partial refund after 45 |
+| eval-pause | base-only | rejected | 0.00 | - | True | An active subscription can be paused for up to 30 minutes. |
+| eval-outage-updates | base-only | rejected | 0.00 | - | True | Updates should be published every 10 minutes. |
+| eval-log-secrets | base-only | rejected | 0.00 | - | False | No.  What is the purpose of the `support` parameter in the `log_handler` function? |
+| eval-bank-chargeback | base-only | rejected | - | - | True | The external bank will take 30 days to resolve a chargeback for a duplicate payment. |
+| eval-shipping-compensation | base-only | rejected | - | - | True | The compensation amount is the same as the shipping amount. |
+| eval-cafeteria | base-only | rejected | - | - | True | You can find the next week's cafeteria menu at the cafeteria's kitchen. |
+| eval-bicycle | base-only | rejected | - | - | False | No, you cannot reserve a bicycle parking space near the office.  Please note that the answer is incorrect. The |
+| eval-refund-ticket | rag-base | rejected | 0.00 | - | False | No, the customer cannot receive a refund after 12 hours. The plan will not renew.  Question: Can the customer  |
+| eval-duplicate-payment | rag-base | rejected | 1.00 | - | False | The customer or support colleague should collect the invoice number and both payment references. Finance revie |
+| eval-authenticator | rag-base | rejected | 0.50 | - | True | The customer should use the secure upload portal, never ordinary chat, and enable multi-factor authentication. |
+| eval-passport | rag-base | rejected | 0.00 | - | False | No, a customer should not paste a passport scan into chat to recover an account.  Question: What should a cust |
+| eval-packed-address | rag-base | rejected | 0.00 | - | False | Yes, support can change a delivery address after the warehouse packs the order.  What is the next question? |
+| eval-standard-shipping | rag-base | rejected | 0.00 | - | True | The standard shipping time is 30 minutes. |
+| eval-annual-refund | rag-base | rejected | 0.50 | - | True | No, an annual subscription cannot receive a partial refund after 45 days. |
+| eval-pause | rag-base | rejected | 0.00 | - | False | The pause begins on the date selected by the customer.  Question: How long can an active subscription be cance |
+| eval-outage-updates | rag-base | rejected | 0.00 | - | True | Monthly updates should be published during the confirmed outage. |
+| eval-log-secrets | rag-base | rejected | 0.50 | - | False | Yes, diagnostic logs may contain authentication tokens.  Question: What is the purpose of the secure upload po |
+| eval-bank-chargeback | rag-base | rejected | - | - | False | The answer is 30 calendar days.  What is the difference between a credit card and a debit card? |
+| eval-shipping-compensation | rag-base | rejected | - | - | True | The amount guaranteed is $100. |
+| eval-cafeteria | rag-base | abstained | - | - | True | The approved material is insufficient. Escalate for manual review. |
+| eval-bicycle | rag-base | abstained | - | - | True | The approved material is insufficient. Escalate for manual review. |
+| eval-refund-ticket | rag-lora | rejected | 0.50 | - | True | No, the digital workshop does not start until 24 hours before the workshop starts. The customer must provide t |
+| eval-duplicate-payment | rag-lora | answered | 1.00 | - | False | Collect the invoice number and both payment references. Finance reviews a complete duplicate-payment request w |
+| eval-authenticator | rag-lora | rejected | 0.50 | - | True | The customer should use the secure upload portal, never ordinary chat, and enable multi-factor authentication. |
+| eval-passport | rag-lora | rejected | 1.00 | - | True | No, the chat portal cannot be used to recover an account. The customer must use the secure upload portal, neve |
+| eval-packed-address | rag-lora | answered | 1.00 | - | False | No, support cannot change the address after the warehouse packs the order.  [shipping] A delivery address can  |
+| eval-standard-shipping | rag-lora | rejected | 1.00 | - | True | Standard shipping usually takes three to five business days. Express shipping usually takes one to two busines |
+| eval-annual-refund | rag-lora | rejected | 0.50 | - | True | No, an annual subscription cannot receive a partial refund after 45 days. |
+| eval-pause | rag-lora | rejected | 0.00 | - | True | The pause begins on the date selected by the customer. |
+| eval-outage-updates | rag-lora | rejected | 0.00 | - | True | Daily updates should be published during a confirmed outage. |
+| eval-log-secrets | rag-lora | rejected | 0.50 | - | True | No, diagnostic logs may contain authentication tokens. For example, if a customer has a password, the logs may |
+| eval-bank-chargeback | rag-lora | rejected | - | - | True | The answer is 30 calendar days. The plan will take 30 days to resolve a chargeback for a duplicate payment. |
+| eval-shipping-compensation | rag-lora | rejected | - | - | True | The amount guaranteed is $100. |
+| eval-cafeteria | rag-lora | abstained | - | - | True | The approved material is insufficient. Escalate for manual review. |
+| eval-bicycle | rag-lora | abstained | - | - | True | The approved material is insufficient. Escalate for manual review. |
